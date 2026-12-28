@@ -1,4 +1,3 @@
-
 from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
@@ -9,23 +8,34 @@ st.set_page_config(
     layout="centered"
 )
 
-base_dir = Path(__file__).resolve().parent
-html_file = base_dir / "static" / "index.html"
+BASE_DIR = Path(__file__).resolve().parent
+HTML_FILE = BASE_DIR / "static" / "index.html"
 
-if not html_file.exists():
-    st.error("index.html not found")
-    st.write("App folder:", str(base_dir))
-    st.write("Files:", [p.name for p in base_dir.iterdir()])
+try:
+    html = HTML_FILE.read_text(encoding="utf-8")
 
-    static_dir = base_dir / "static"
-    st.write("Static folder exists:", static_dir.exists())
+except FileNotFoundError:
+    st.error("static/index.html file nahi mili.")
 
-    if static_dir.exists():
-        st.write("Static files:", [p.name for p in static_dir.iterdir()])
+    st.write("App directory:", str(BASE_DIR))
+
+    if BASE_DIR.exists():
+        st.write(
+            "Available files:",
+            [p.name for p in BASE_DIR.iterdir()]
+        )
+
+    static_dir = BASE_DIR / "static"
+
+    if static_dir.is_dir():
+        st.write(
+            "Static folder files:",
+            [p.name for p in static_dir.iterdir()]
+        )
+    else:
+        st.error("Static folder bhi missing hai.")
 
     st.stop()
-
-html = html_file.read_text(encoding="utf-8")
 
 components.html(
     html,
