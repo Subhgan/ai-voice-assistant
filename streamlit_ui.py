@@ -9,7 +9,8 @@ st.set_page_config(
     layout="centered"
 )
 
-html = Path("index.html").read_text(encoding="utf-8")
+html_file = Path(__file__).with_name("index.html")
+html = html_file.read_text(encoding="utf-8")
 
 components.html(
     html,
