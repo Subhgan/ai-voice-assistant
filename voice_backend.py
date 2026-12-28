@@ -7,15 +7,20 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from google import genai
 from google.genai import types
 
-api_key = os.getenv("GEMINI_API_KEY")
-
 voice_app = FastAPI()
+
 
 @voice_app.websocket("/")
 async def voice(websocket: WebSocket):
     await websocket.accept()
 
+    api_key = os.getenv("GEMINI_API_KEY")
+
     if not api_key:
+        await websocket.send_json({
+            "type": "error",
+            "message": "Gemini API key is missing"
+        })
         await websocket.close(code=1011)
         return
 
@@ -24,7 +29,7 @@ async def voice(websocket: WebSocket):
         http_options={"api_version": "v1beta"}
     )
 
-    MODEL = "gemini-4-live"
+    model = "gemini-4-live"
 
     async def send_audio(session):
         while True:
@@ -58,14 +63,15 @@ async def voice(websocket: WebSocket):
 
     try:
         async with client.aio.live.connect(
-            model=MODEL,
+            model=model,
             config={
                 "response_modalities": ["AUDIO"],
                 "system_instruction": """
-                You are a helpful general-purpose AI assistant.
+                You are a helpful, friendly AI voice assistant.
                 Understand English, Urdu and Roman Urdu.
-                Reply in the same language as the user.
-                Be friendly, accurate and natural.
+                Reply in the same language the user speaks.
+                Give natural, accurate and clear answers.
+                Keep simple answers short.
                 """
             }
         ) as session:
@@ -74,15 +80,43 @@ async def voice(websocket: WebSocket):
                 "type": "connected"
             })
 
-            async with asyncio.TaskGroup() as tg:
-                tg.create_task(send_audio(session))
-                tg.create_task(receive_audio(session))
+            tasks = [
+                asyncio.create_task(send_audio(session)),
+                asyncio.create_task(receive_audio(session))
+            ]
+
+            try:
+                done, pending = await asyncio.wait(
+                    tasks,
+                    return_when=asyncio.FIRST_COMPLETED
+                )
+
+                for task in pending:
+                    task.cancel()
+
+                await asyncio.gather(
+                    *pending,
+                    return_exceptions=True
+                )
+
+                for task in done:
+                    task.result()
+
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+
+                await asyncio.gather(
+                    *tasks,
+                    return_exceptions=True
+                )
 
     except WebSocketDisconnect:
         print("User disconnected")
 
     except Exception as e:
-        print("Voice connection error:", e)
+        print("Gemini voice error:", repr(e))
         try:
             await websocket.close(code=1011)
         except Exception:
