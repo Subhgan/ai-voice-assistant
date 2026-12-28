@@ -1,13 +1,15 @@
+
 <!DOCTYPE html>
 <html>
 <head>
-    <title>My AI Assistant</title>
+    <title>AI Voice Assistant</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
 
     <style>
         body {
             background: #090d18;
             color: white;
-            font-family: Arial;
+            font-family: Arial, sans-serif;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -22,19 +24,13 @@
             width: 220px;
             height: 220px;
             border-radius: 50%;
-            background: radial-gradient(
-                circle at 30% 30%,
-                #80d8ff,
-                #365cff,
-                #16104a
-            );
+            background: radial-gradient(circle at 30% 30%,
+                #80d8ff, #365cff, #16104a);
             box-shadow: 0 0 60px #365cff;
             margin: 35px;
         }
 
-        .active {
-            animation: pulse 1.5s infinite;
-        }
+        .active { animation: pulse 1.5s infinite; }
 
         @keyframes pulse {
             0% { transform: scale(1); }
@@ -58,40 +54,23 @@
             cursor: not-allowed;
         }
 
-        #micButton {
-            background: #26334f;
-            font-size: 15px;
-            padding: 11px 22px;
-        }
+        #micButton { background: #26334f; }
 
-        #status {
-            color: #aab9d6;
-        }
-
-        #voiceInfo {
-            color: #aab9d6;
-            font-size: 14px;
-        }
+        #status, #voiceInfo { color: #aab9d6; }
     </style>
 </head>
 
 <body>
-
     <h1>AI Voice Assistant</h1>
 
     <div id="bubble"></div>
 
     <p id="status">Ready to connect</p>
 
-    <button id="startButton" onclick="toggleAssistant()">
-        Start Conversation
-    </button>
+    <button id="startButton">Start Conversation</button>
+    <button id="micButton" disabled>🎙️ Mic ON</button>
 
-    <button id="micButton" onclick="toggleMic()" disabled>
-        🎙️ Mic ON
-    </button>
-
-    <p id="voiceInfo">Assistant Voice: Male (configured in backend)</p>
+    <p id="voiceInfo">Assistant Voice: Gemini Live</p>
 
     <script>
         let socket = null;
@@ -112,6 +91,15 @@
         const statusText = document.getElementById("status");
         const bubble = document.getElementById("bubble");
 
+        startButton.addEventListener("click", toggleAssistant);
+        micButton.addEventListener("click", toggleMic);
+
+        function getWebSocketURL() {
+            const pageURL = new URL(window.parent.location.href);
+            const protocol = pageURL.protocol === "https:" ? "wss:" : "ws:";
+            return `${protocol}//${pageURL.host}/voice/`;
+        }
+
         async function toggleAssistant() {
             if (isRunning || isConnecting) {
                 stopAssistant();
@@ -128,50 +116,43 @@
             statusText.innerText = "Connecting...";
 
             try {
-                audioContext = new AudioContext({
-                    sampleRate: 16000
-                });
+                if (!navigator.mediaDevices?.getUserMedia) {
+                    throw new Error("Microphone requires HTTPS.");
+                }
 
+                audioContext = new AudioContext({ sampleRate: 16000 });
                 await audioContext.resume();
 
                 microphone = await navigator.mediaDevices.getUserMedia({
-                    audio: true
+                    audio: {
+                        channelCount: 1,
+                        echoCancellation: true,
+                        noiseSuppression: true
+                    }
                 });
 
                 input = audioContext.createMediaStreamSource(microphone);
 
-                processor = audioContext.createScriptProcessor(
-                    4096, 1, 1
-                );
+                processor = audioContext.createScriptProcessor(4096, 1, 1);
 
-                socket = new WebSocket(
-                    ${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/voice/
-                );
+                socket = new WebSocket(getWebSocketURL());
 
                 socket.onopen = () => {
-                    if (!socket) return;
+                    if (!socket || !processor || !input) return;
 
                     input.connect(processor);
                     processor.connect(audioContext.destination);
 
                     processor.onaudioprocess = event => {
-                        if (
-                            !isRunning ||
-                            !micEnabled ||
-                            !socket ||
-                            socket.readyState !== WebSocket.OPEN
-                        ) {
-                            return;
-                        }
+                        if (!isRunning || !micEnabled ||
+                            !socket || socket.readyState !== WebSocket.OPEN) return;
 
                         const samples = event.inputBuffer.getChannelData(0);
                         const pcm = new Int16Array(samples.length);
 
                         for (let i = 0; i < samples.length; i++) {
-                            pcm[i] = Math.max(
-                                -32768,
-                                Math.min(32767, samples[i] * 32768)
-                            );
+                            pcm[i] = Math.max(-32768,
+                                Math.min(32767, samples[i] * 32768));
                         }
 
                         socket.send(pcm.buffer);
@@ -187,12 +168,9 @@
 
                         startButton.disabled = false;
                         startButton.innerText = "Stop Conversation";
-
                         micButton.disabled = false;
-                        statusText.innerText = micEnabled
-                            ? "Listening..."
-                            : "Mic muted — Assistant is ready";
 
+                        statusText.innerText = "Listening...";
                         bubble.classList.add("active");
                     }
 
@@ -206,19 +184,18 @@
                 };
 
                 socket.onerror = () => {
-                    statusText.innerText = "Connection error";
+                    statusText.innerText = "WebSocket connection error";
                 };
 
                 socket.onclose = () => {
                     if (isRunning || isConnecting) {
-                        stopAssistant();
+                        stopAssistant("Connection closed");
                     }
                 };
 
             } catch (error) {
                 console.error(error);
-                statusText.innerText = "Error: " + error.message;
-                stopAssistant();
+                stopAssistant("Error: " + error.message);
             }
         }
 
@@ -227,25 +204,22 @@
 
             micEnabled = !micEnabled;
 
-            micButton.innerText = micEnabled
-                ? "🎙️ Mic ON"
-                : "🔇 Mic OFF";
+            micButton.innerText = micEnabled ? "🎙️ Mic ON" : "🔇 Mic OFF";
 
             statusText.innerText = micEnabled
                 ? "Listening..."
-                : "Mic muted — You can hear the assistant";
+                : "Microphone muted";
         }
 
         function stopPlayingAudio() {
             sources.forEach(source => {
                 try { source.stop(); } catch (error) {}
             });
-
             sources = [];
             nextTime = 0;
         }
 
-        function stopAssistant() {
+        function stopAssistant(message = "Conversation stopped") {
             isRunning = false;
             isConnecting = false;
             micEnabled = true;
@@ -254,12 +228,12 @@
 
             if (processor) {
                 processor.onaudioprocess = null;
-                try { processor.disconnect(); } catch (error) {}
+                try { processor.disconnect(); } catch (e) {}
                 processor = null;
             }
 
             if (input) {
-                try { input.disconnect(); } catch (error) {}
+                try { input.disconnect(); } catch (e) {}
                 input = null;
             }
 
@@ -271,16 +245,8 @@
             if (socket) {
                 const oldSocket = socket;
                 socket = null;
-
                 oldSocket.onclose = null;
-                oldSocket.onmessage = null;
-
-                if (
-                    oldSocket.readyState === WebSocket.OPEN ||
-                    oldSocket.readyState === WebSocket.CONNECTING
-                ) {
-                    oldSocket.close();
-                }
+                oldSocket.close();
             }
 
             if (audioContext) {
@@ -291,12 +257,11 @@
 
             startButton.disabled = false;
             startButton.innerText = "Start Conversation";
-
             micButton.disabled = true;
             micButton.innerText = "🎙️ Mic ON";
 
             bubble.classList.remove("active");
-            statusText.innerText = "Conversation stopped";
+            statusText.innerText = message;
         }
 
         function playAudio(encodedAudio) {
@@ -311,10 +276,7 @@
 
             const pcm = new Int16Array(bytes.buffer);
 
-            const buffer = audioContext.createBuffer(
-                1, pcm.length, 24000
-            );
-
+            const buffer = audioContext.createBuffer(1, pcm.length, 24000);
             const channel = buffer.getChannelData(0);
 
             for (let i = 0; i < pcm.length; i++) {
@@ -322,15 +284,10 @@
             }
 
             const source = audioContext.createBufferSource();
-
             source.buffer = buffer;
             source.connect(audioContext.destination);
 
-            nextTime = Math.max(
-                audioContext.currentTime,
-                nextTime
-            );
-
+            nextTime = Math.max(audioContext.currentTime, nextTime);
             source.start(nextTime);
             nextTime += buffer.duration;
 
@@ -341,6 +298,5 @@
             };
         }
     </script>
-
 </body>
 </html>
