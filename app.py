@@ -31,6 +31,13 @@ h1 {
         #16104a
     );
     box-shadow: 0 0 60px #365cff;
+    animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+    100% { transform: scale(1); }
 }
 
 .subtitle {
@@ -48,8 +55,14 @@ st.markdown(
 )
 
 st.markdown(
-    '<p class="subtitle">Your personal AI voice assistant</p>',
+    '<p class="subtitle">Your personal AI assistant</p>',
     unsafe_allow_html=True
 )
 
-st.info("Voice connection will be added in the next steps.")
+st.divider()
+
+st.info(
+    "Gemini Live voice connection is being configured."
+)
+
+st.caption("English | Urdu | Roman Urdu")
