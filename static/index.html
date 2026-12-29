@@ -285,7 +285,15 @@
 
             const source = audioContext.createBufferSource();
             source.buffer = buffer;
-            source.connect(audioContext.destination);
+            if (!audioContext.booster) {
+    const gain = audioContext.createGain();
+    gain.gain.value = 3.5;
+    const compressor = audioContext.createDynamicsCompressor();
+    gain.connect(compressor);
+    compressor.connect(audioContext.destination);
+    audioContext.booster = gain;
+}
+source.connect(audioContext.booster);
 
             nextTime = Math.max(audioContext.currentTime, nextTime);
             source.start(nextTime);
