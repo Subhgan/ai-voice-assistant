@@ -97,7 +97,7 @@
         function getWebSocketURL() {
             const pageURL = new URL(window.parent.location.href);
             const protocol = pageURL.protocol === "https:" ? "wss:" : "ws:";
-            return `${protocol}//${pageURL.host}/voice/`;
+            return `${protocol}//${pageURL.host}/voice`;
         }
 
         async function toggleAssistant() {
