@@ -1,4 +1,4 @@
-import os
+﻿import os
 import asyncio
 import base64
 from datetime import datetime, timedelta, timezone
@@ -96,7 +96,6 @@ async def voice(websocket: WebSocket):
 
     config = {
         "response_modalities": ["AUDIO"],
-        "tools": [{"google_search": {}}],
         "system_instruction": SYSTEM_INSTRUCTION
         + f"\nToday's date in Pakistan is {today}."
     }
