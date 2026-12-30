@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from google import genai
@@ -34,6 +34,14 @@ You are a helpful, friendly, general-purpose AI assistant.
 - Keep simple answers short.
 - Do not invent facts. If you do not know something, say so.
 - You do not have live news. Say so if asked about very recent events.
+"""
+
+HISTORY_LINKS = """
+<p style="text-align:center;position:relative;z-index:10">
+  <a href="/history" target="_blank" style="color:#4da3ff">History dekhen</a>
+  &nbsp;|&nbsp;
+  <a href="/clear-history" target="_blank" style="color:#4da3ff">History delete karen</a>
+</p>
 """
 
 
@@ -72,13 +80,25 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
 async def home(request: Request):
-    response = FileResponse("static/index.html")
+    with open("static/index.html", encoding="utf-8") as file:
+        page = file.read()
+
+    if 'href="/history"' not in page:
+        page = page.replace("</body>", HISTORY_LINKS + "</body>")
+
+    response = HTMLResponse(page)
     if "uid" not in request.cookies:
         response.set_cookie(
             "uid", uuid.uuid4().hex,
             max_age=31536000, httponly=True, samesite="lax"
         )
     return response
+
+
+@app.get("/history")
+async def show_history(request: Request):
+    chat = past_chat(request.cookies.get("uid"))
+    return PlainTextResponse(chat or "Abhi koi history nahi hai.")
 
 
 @app.get("/clear-history")
