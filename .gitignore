@@ -21,3 +21,5 @@ python_modules/
 __pycache__/
 .wrangler/
 .wrangler-build/
+
+history.db

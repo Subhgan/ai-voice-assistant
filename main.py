@@ -1,10 +1,12 @@
 ﻿import os
 import asyncio
 import base64
+import sqlite3
+import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, WebSocket
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from google import genai
@@ -23,29 +25,45 @@ client = genai.Client(
 )
 
 MODEL = "gemini-4-live"
+DB_PATH = os.getenv("DB_PATH", "history.db")
 
 SYSTEM_INSTRUCTION = """
-You are a helpful, intelligent, general-purpose AI assistant.
-
-You can answer questions about:
-- General knowledge, science, history and technology.
-- Mathematics and problem solving.
-- Programming, coding and debugging.
-- Education and learning.
-- Writing, translation and explanations.
-- Everyday life and general conversations.
-
-Instructions:
-- Answer accurately and clearly.
-- Explain difficult topics step by step.
-- Understand English, Urdu and Roman Urdu.
-- Reply in the same language the user uses.
-- Be friendly, natural and respectful.
-- If you do not know something, say so honestly.
-- Do not invent facts.
-- Keep simple answers short and detailed answers organized.
-- For news, prices or recent events, always use Google Search and mention the date of the news.
+You are a helpful, friendly, general-purpose AI assistant.
+- Understand English, Urdu and Roman Urdu, and reply in the user's language.
+- Answer accurately and clearly. Explain difficult topics step by step.
+- Keep simple answers short.
+- Do not invent facts. If you do not know something, say so.
+- You do not have live news. Say so if asked about very recent events.
 """
+
+
+def run_sql(sql, params=()):
+    db = sqlite3.connect(DB_PATH)
+    with db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS history "
+            "(id INTEGER PRIMARY KEY, uid TEXT, role TEXT, text TEXT)"
+        )
+        rows = db.execute(sql, params).fetchall()
+    db.close()
+    return rows
+
+
+def save(uid, role, text):
+    if uid and text.strip():
+        run_sql(
+            "INSERT INTO history (uid, role, text) VALUES (?, ?, ?)",
+            (uid, role, text.strip())
+        )
+
+
+def past_chat(uid):
+    rows = run_sql(
+        "SELECT role, text FROM history WHERE uid = ? ORDER BY id DESC LIMIT 20",
+        (uid,)
+    )
+    return "\n".join(f"{role}: {text}" for role, text in reversed(rows))[-6000:]
+
 
 app = FastAPI()
 
@@ -53,14 +71,33 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 @app.get("/")
-async def home():
-    return FileResponse("static/index.html")
+async def home(request: Request):
+    response = FileResponse("static/index.html")
+    if "uid" not in request.cookies:
+        response.set_cookie(
+            "uid", uuid.uuid4().hex,
+            max_age=31536000, httponly=True, samesite="lax"
+        )
+    return response
+
+
+@app.get("/clear-history")
+async def clear_history(request: Request):
+    run_sql("DELETE FROM history WHERE uid = ?", (request.cookies.get("uid"),))
+    return PlainTextResponse("History delete ho gayi.")
 
 
 @app.websocket("/voice")
 async def voice(websocket: WebSocket):
 
     await websocket.accept()
+    uid = websocket.cookies.get("uid")
+    heard = {"User": "", "Assistant": ""}
+
+    def save_turn():
+        for role in heard:
+            save(uid, role, heard[role])
+            heard[role] = ""
 
     async def send_audio(session):
         while True:
@@ -79,10 +116,18 @@ async def voice(websocket: WebSocket):
 
                 content = response.server_content
 
-                if content and content.interrupted:
-                    await websocket.send_json({
-                        "type": "interrupted"
-                    })
+                if content:
+                    if content.input_transcription:
+                        heard["User"] += content.input_transcription.text or ""
+
+                    if content.output_transcription:
+                        heard["Assistant"] += content.output_transcription.text or ""
+
+                    if content.interrupted:
+                        await websocket.send_json({"type": "interrupted"})
+
+                    if content.turn_complete:
+                        save_turn()
 
                 if response.data:
                     audio = base64.b64encode(response.data).decode("utf-8")
@@ -93,11 +138,19 @@ async def voice(websocket: WebSocket):
                     })
 
     today = datetime.now(timezone(timedelta(hours=5))).strftime("%d %B %Y")
+    instruction = SYSTEM_INSTRUCTION + f"\nToday's date in Pakistan is {today}."
+
+    history = past_chat(uid)
+    if history:
+        instruction += (
+            "\n\nEarlier conversation with this user, for memory only:\n" + history
+        )
 
     config = {
         "response_modalities": ["AUDIO"],
-        "system_instruction": SYSTEM_INSTRUCTION
-        + f"\nToday's date in Pakistan is {today}."
+        "system_instruction": instruction,
+        "input_audio_transcription": {},
+        "output_audio_transcription": {}
     }
 
     try:
@@ -106,9 +159,7 @@ async def voice(websocket: WebSocket):
             config=config
         ) as session:
 
-            await websocket.send_json({
-                "type": "connected"
-            })
+            await websocket.send_json({"type": "connected"})
 
             async with asyncio.TaskGroup() as tg:
                 tg.create_task(send_audio(session))
@@ -116,3 +167,6 @@ async def voice(websocket: WebSocket):
 
     except Exception as e:
         print("Voice connection ended:", e)
+
+    finally:
+        save_turn()
